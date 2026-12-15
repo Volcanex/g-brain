@@ -205,7 +205,9 @@ def sync_repo(client, repo_url, repo_id, extra=None):
         print(f"skip ({e.response.status_code})")
         return
 
-    entries = tree_data.get("tree", [])
+    # The vault is itself a repo in the crawl: mirroring its nerves/ back into
+    # nerves/<id>/nerves/ recursed one level per run (Oct-Dec 2026, 50 MB).
+    entries = [e for e in tree_data.get("tree", []) if not e["path"].startswith("nerves/")]
     paths = {e["path"] for e in entries}
     dir_paths = sorted({e["path"] for e in entries if e["type"] == "tree"})
     claude_paths = [e["path"] for e in entries if e["type"] == "blob" and e["path"].endswith("CLAUDE.md")]
