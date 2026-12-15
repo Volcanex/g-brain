@@ -48,3 +48,22 @@ def test_lineage_edges(tmp_path):
     assert links[("design", "repo-g-design")]["pin"] == "1.9.0"
     assert ("starter", "src-g-seed@2.0.0") in links
     assert not any(l["rel"] == "instance" for l in g["links"])
+
+
+def test_lineage_resolves_repo_names_to_manifest_ids(tmp_path):
+    import json
+    from g_brain.api import lineage_graph
+    lin = tmp_path / "lineage"; lin.mkdir()
+    (lin / "g-system.toml").write_text('[tool.gcore]\nkind = "library"\n')
+    (lin / "site.toml").write_text(
+        '[tool.gcore]\nkind = "site"\ndesign = "g-design@1.6.0"\nlibs = ["g-design@1.6.0"]\n')
+    (tmp_path / "nerves" / "g-system").mkdir(parents=True)
+    (tmp_path / "nerves" / "g-system" / ".meta.json").write_text(
+        json.dumps({"repo": "Volcanex/g-design", "id": "g-system"}))
+    g = lineage_graph(lin)
+    links = [l for l in g["links"] if l["source"] == "repo-site"]
+    assert {(l["rel"], l["target"], l["pin"], l["label"]) for l in links} == {
+        ("design", "repo-g-system", "1.6.0", "g-design@1.6.0"),
+        ("uses", "repo-g-system", "1.6.0", "g-design@1.6.0"),
+    }
+    assert not any(n["type"] == "source" for n in g["nodes"])

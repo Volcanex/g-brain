@@ -56,7 +56,7 @@ def _split_pin(ref: str) -> tuple[str, str | None]:
     return name.strip(), (pin.strip() or None)
 
 
-def lineage_graph(lineage_dir: Path) -> dict:
+def lineage_graph(lineage_dir: Path, nerves_dir: Path | None = None) -> dict:
     """Layer 4 as {nodes, links}.
 
     One repo node per lineage toml with a [tool.gcore] (or legacy
@@ -82,11 +82,23 @@ def lineage_graph(lineage_dir: Path) -> dict:
         parsed.append((toml_file.stem, gcore, data.get("project", {}) or {}))
 
     repo_ids = {stem: f"repo-{stem}" for stem, _, _ in parsed}
+    # Lineage files are keyed by manifest id; libs and design name GitHub
+    # repos. Map repo names to ids through nerves/<id>/.meta.json.
+    nerves_dir = nerves_dir or lineage_dir.parent / "nerves"
+    by_repo: dict[str, str] = {}
+    for stem in repo_ids:
+        try:
+            meta = json.loads((nerves_dir / stem / ".meta.json").read_text())
+            by_repo[str(meta.get("repo", "")).rsplit("/", 1)[-1]] = stem
+        except Exception:
+            pass
     sources: set[str] = set()
 
     def target_for(name: str, full: str) -> str:
         if name in repo_ids:
             return repo_ids[name]
+        if name in by_repo:
+            return repo_ids[by_repo[name]]
         if full not in sources:
             sources.add(full)
             nodes.append({"id": f"src-{full}", "label": full, "type": "source"})
@@ -109,7 +121,7 @@ def lineage_graph(lineage_dir: Path) -> dict:
         if starter:
             name, pin = _split_pin(starter)
             links.append({"source": rid, "target": target_for(name, str(starter)),
-                          "rel": "starter", "pin": pin})
+                          "rel": "starter", "pin": pin, "label": str(starter)})
         design = gcore.get("design")
         if design:
             name, pin = _split_pin(design)
@@ -117,14 +129,14 @@ def lineage_graph(lineage_dir: Path) -> dict:
                 name = "g-design"
             full = f"{name}@{pin}" if pin else name
             links.append({"source": rid, "target": target_for(name, full),
-                          "rel": "design", "pin": pin})
+                          "rel": "design", "pin": pin, "label": full})
         for lib in (n["libs"] for n in nodes if n["id"] == rid):
             for ref in lib:
                 name, pin = _split_pin(ref)
                 if not name:
                     continue
                 links.append({"source": rid, "target": target_for(name, ref),
-                              "rel": "uses", "pin": pin})
+                              "rel": "uses", "pin": pin, "label": ref})
     return {"nodes": nodes, "links": links}
 
 
