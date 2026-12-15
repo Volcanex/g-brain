@@ -466,6 +466,28 @@ def _check_search_freshness():
         return "unknown", f"search freshness: state read failed ({type(exc).__name__})"
 
 
+JOB_WATCHER = Path(os.environ.get("G_CRON_STATE", "/var/lib/g-cron"))
+JOB_WATCHER_STALE = 20 * 60
+
+
+def _check_job_watcher():
+    """g-cron check watches every declared job; this watches g-cron, so neither can go quiet alone.
+    Only where the watcher is installed (its state dir exists)."""
+    if not JOB_WATCHER.is_dir() or brain_alerts.dry_run():
+        return
+    try:
+        age = time.time() - float((JOB_WATCHER / "heartbeat").read_text().strip())
+    except (OSError, ValueError):
+        age = None
+    if age is None or age > JOB_WATCHER_STALE:
+        seen = f"last ran {int(age // 60)} min ago" if age is not None else "no heartbeat"
+        brain_alerts.send("error", "g-cron watcher",
+                          f"the job watcher (g-cron check) is not running: {seen}; no job alarms reach you until it does",
+                          dedup_key="status:g-cron")
+    else:
+        brain_alerts.clear("status:g-cron")
+
+
 def probe(svc, hosts):
     """Resolve and run a health check per conventions.md order."""
     host = hosts.get(svc.get("host"), {})
@@ -552,6 +574,7 @@ def run():
                           f"{disk['free_gb']:g} GiB free", dedup_key="status:disk")
     elif disk["used_pct"] < 85 and not brain_alerts.dry_run():
         brain_alerts.clear("status:disk")
+    _check_job_watcher()
     for r in results:
         print(f"  {r['id']:16} {r['state']:8} ({r['method']}) {r['detail']}")
 

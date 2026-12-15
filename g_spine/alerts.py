@@ -135,9 +135,19 @@ def send(level: str, source: str, msg: str, dedup_key: str | None = None,
     push = _push(level, source, msg, click)
     if push is not None:
         result["push"] = push
+    _hook(level, source, msg, dedup_key, click)
     if dedup_key and result.get("ok"):
         _stamp(dedup_key)
     return result
+
+
+def _hook(level: str, source: str, msg: str, dedup_key: str | None, click: str | None) -> None:
+    """Hand every delivered alert to g_spine.hooks.on_alert (tickets, Command items). Never raises."""
+    try:
+        from g_spine import hooks
+        hooks.on_alert(level, source, msg, dedup_key=dedup_key, click=click)
+    except Exception as e:  # noqa: BLE001
+        print(f"[brain-alert] on_alert hook failed: {e}", flush=True)
 
 
 def _ntfy(level: str, source: str, msg: str, click: str | None) -> dict:
