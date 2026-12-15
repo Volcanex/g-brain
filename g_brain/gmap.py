@@ -11,7 +11,9 @@ Also writes brain/nerves/{id}/.meta.json with:
     the tree we already fetched, so this costs no extra API calls
   - sync timestamp
 
-Source of truth for the repo list: the instance's manifest.json on GitHub.
+Repo list: the instance's manifest.json on GitHub (system + projects, keyed by
+manifest id), plus every repo the manifest owner owns (keyed by repo name).
+Each repo is crawled once; the manifest entry wins on a duplicate full_name.
 Run on brain-mcp startup and daily via cron.
 """
 import json
@@ -52,13 +54,16 @@ def _fetch_file(client, repo, path, ref="HEAD"):
     return base64.b64decode(data["content"]).decode("utf-8", errors="replace")
 
 
-def _fetch_tree(client, repo):
-    """Return full recursive git tree for repo's default branch."""
-    repo_info = client.get(f"{API}/repos/{repo}").raise_for_status().json()
-    branch = repo_info["default_branch"]
-    branch_info = client.get(f"{API}/repos/{repo}/branches/{branch}").raise_for_status().json()
-    tree_sha = branch_info["commit"]["commit"]["tree"]["sha"]
-    r = client.get(f"{API}/repos/{repo}/git/trees/{tree_sha}", params={"recursive": "1"})
+def _fetch_tree(client, repo, branch=None):
+    """Return full recursive git tree for repo's default branch.
+
+    With the branch already known (from the repo listing) the tree is fetched
+    in one call; the trees API resolves a branch name to its tree.
+    """
+    if not branch:
+        repo_info = client.get(f"{API}/repos/{repo}").raise_for_status().json()
+        branch = repo_info["default_branch"]
+    r = client.get(f"{API}/repos/{repo}/git/trees/{branch}", params={"recursive": "1"})
     r.raise_for_status()
     return r.json()
 
@@ -111,12 +116,91 @@ def collect_nerves(entries):
     return out
 
 
-def sync_repo(client, repo_url, repo_id):
-    repo = repo_url.replace("https://github.com/", "")
+def _full_name(url):
+    """owner/name from a GitHub URL, or None."""
+    if not url or "github.com/" not in url:
+        return None
+    tail = url.split("github.com/", 1)[1].strip("/")
+    if tail.endswith(".git"):
+        tail = tail[:-4]
+    parts = tail.split("/")
+    return f"{parts[0]}/{parts[1]}" if len(parts) >= 2 else None
+
+
+def list_owner_repos(client, owner):
+    """Every repo `owner` owns (private included when the token is the owner's).
+
+    Uses /user/repos?affiliation=owner, which returns private repos; if the
+    token belongs to another account, falls back to /users/{owner}/repos.
+    """
+    out, url, params = [], f"{API}/user/repos", {"affiliation": "owner", "per_page": 100}
+    while url:
+        r = client.get(url, params=params)
+        r.raise_for_status()
+        out.extend(r.json())
+        url, params = r.links.get("next", {}).get("url"), None
+    mine = [x for x in out if x.get("owner", {}).get("login", "").lower() == owner.lower()]
+    if mine or not owner:
+        return mine
+    out, url, params = [], f"{API}/users/{owner}/repos", {"type": "owner", "per_page": 100}
+    while url:
+        r = client.get(url, params=params)
+        r.raise_for_status()
+        out.extend(r.json())
+        url, params = r.links.get("next", {}).get("url"), None
+    return out
+
+
+def manifest_owner(entries, fallback_repo=""):
+    """The GitHub account most manifest repo urls live under."""
+    counts = {}
+    for e in entries:
+        full = _full_name(e.get("url", ""))
+        if full:
+            o = full.split("/")[0]
+            counts[o] = counts.get(o, 0) + 1
+    if counts:
+        return max(counts, key=counts.get)
+    return (fallback_repo or "").replace("https://github.com/", "").split("/")[0]
+
+
+def merge_repo_list(manifest_entries, owner_repos):
+    """[(full_name, id, extra_meta)], manifest first, deduped by full_name."""
+    info = {r["full_name"].lower(): r for r in owner_repos if r.get("full_name")}
+    seen, merged = set(), []
+    for entry in manifest_entries:
+        full = _full_name(entry.get("url", ""))
+        if not full or full.lower() in seen or not entry.get("id"):
+            continue
+        seen.add(full.lower())
+        gh = info.get(full.lower(), {})
+        merged.append((full, entry["id"], {
+            "in_manifest": True,
+            "archived": bool(gh.get("archived", False)),
+            "pushed_at": gh.get("pushed_at"),
+            "default_branch": gh.get("default_branch"),
+        }))
+    for r in owner_repos:
+        full = r.get("full_name")
+        if not full or full.lower() in seen:
+            continue
+        seen.add(full.lower())
+        merged.append((full, r["name"], {
+            "in_manifest": False,
+            "archived": bool(r.get("archived", False)),
+            "pushed_at": r.get("pushed_at"),
+            "default_branch": r.get("default_branch"),
+        }))
+    return merged
+
+
+def sync_repo(client, repo_url, repo_id, extra=None):
+    extra = extra or {}
+    repo = _full_name(repo_url) or repo_url.replace("https://github.com/", "")
     print(f"  {repo_id} ({repo})", end=" ... ", flush=True)
 
     try:
-        tree_data = _fetch_tree(client, repo)
+        tree_data = _fetch_tree(client, repo, extra.get("default_branch"))
     except httpx.HTTPStatusError as e:
         print(f"skip ({e.response.status_code})")
         return
@@ -155,6 +239,9 @@ def sync_repo(client, repo_url, repo_id):
         "has_pyproject": has_pyproject,
         "dirs": top_level_dirs,
         "nerves": nerves,
+        "in_manifest": extra.get("in_manifest", True),
+        "archived": extra.get("archived", False),
+        "pushed_at": extra.get("pushed_at"),
         "synced_at": datetime.now(timezone.utc).isoformat(),
     }
     (nerves_dir / ".meta.json").write_text(json.dumps(meta, indent=2))
@@ -188,13 +275,18 @@ def run():
             sys.exit(1)
 
         manifest = json.loads(manifest_raw)
-        repos = manifest.get("system", []) + manifest.get("projects", [])
+        entries = manifest.get("system", []) + manifest.get("projects", [])
+        owner = manifest_owner(entries, GCORE_REPO)
+        try:
+            owner_repos = list_owner_repos(client, owner) if owner else []
+        except Exception as e:
+            print(f"warn: could not list {owner} repos: {e}", file=sys.stderr)
+            owner_repos = []
 
-        for entry in repos:
-            url = entry.get("url", "")
-            if not url or "github.com" not in url:
-                continue
-            sync_repo(client, url, entry["id"])
+        merged = merge_repo_list(entries, owner_repos)
+        print(f"  {len(merged)} repos ({sum(1 for m in merged if m[2]['in_manifest'])} in manifest)")
+        for full, repo_id, extra in merged:
+            sync_repo(client, f"https://github.com/{full}", repo_id, extra)
 
     print("brain_gmap: done")
 
