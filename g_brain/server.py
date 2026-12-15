@@ -58,45 +58,20 @@ def load_master_index() -> str:
 _POINTER = """\
 # G-System: quick orientation
 
-This connector is Gabriel's whole G-System: his calendar, current context, \
-knowledge base, projects, services and machine tickets. In a chat with him, call \
-`overview` first; it also says where email, money and plans live. It is his memory \
-across chats: read from it and record to it, never to a built-in memory. Correct \
-stale things in place (`update_todo`, `pulse_edit`) rather than piling on.
+Gabriel's G-System: calendar, current context, knowledge base, projects, services, \
+machine tickets. In a chat with him call `overview` first. It is his memory across \
+chats; never use a built-in memory. Correct stale things in place (`update_todo`, \
+`pulse_edit`).
 
-Memory routing rule:
-- Dated and Gabriel's -> `create_todo` (a calendar item). Undated is not a todo.
-- Machine or agent work -> `create_ticket`.
-- True now -> `pulse_note`.
-- True always -> `brain_note(text, layer, bar=...)`.
-- Machine alerts -> `brain_alert` or nowhere.
+Memory routing rule: dated and Gabriel's -> `create_todo`; machine/agent work -> \
+`create_ticket`; true now -> `pulse_note`; true always -> \
+`brain_note(text, layer, bar=...)` after `search_notes`; machine alerts -> `brain_alert`.
 
-Capture freely during the work when a future agent would be worse off without it \
-and it is recorded nowhere else. Choose a layer:
-- `design`: Gabriel's own designs, the main job.
-- `idea`: cross-domain ideas no project owns yet.
-- `about`: facts about Gabriel, preferences, people, decisions and their reasons.
-- `hazard`: ops hazards and external quirks that are not gates yet.
+Fences: `supersede` and transformative `edit_major` need the owner's yes, then \
+`assent=True`. `mark_broken` is unfenced.
 
-Project canon belongs in the project's repo docs. Rules checked every run belong \
-as gates in g-levels (`glevels`, `/home/gabriel/g-levels`). Standing directives get \
-an advisory pointer there. `nerves/` is read-only, synced from GitHub.
-
-Search with `search_notes` before writing. A new note needs a one-line `bar=` \
-answer: would a future agent be worse off without this, and is it recorded nowhere \
-else? Near-duplicates return up to three candidates. Thicken with `target=<path>` \
-or use `distinct=True` if it really is separate. Appends, including an existing \
-slug, need no bar. Supply `summary=` for the current whole note, otherwise an \
-append marks the old summary for review. `kind=design|idea` is a deprecated alias.
-
-`supersede` and transformative `edit_major` need the owner's yes: explain what \
-changes and why, then set `assent=True`. `actor` records who wrote it, not who \
-approved it. Unattended `ai-auto` cannot do either. `mark_broken` is unfenced.
-
-Structural writes use `propose_commit` -> `execute_commit` and stamp dependents \
-with `stale_dep`. Read both notes before `review_dependency` for the exact stamp. \
-Unrelated edits never clear it. Call `brain_init` for the full manual before \
-structural work.
+Call `brain_init` for the full manual (layers, bar, thickening with `target=`, \
+`summary=`, structural commits, `stale_dep`) before any non-trivial write.
 """
 
 basic_memory_proxy = proxy_basic_memory(BASIC_MEMORY_URL)
