@@ -167,12 +167,13 @@ def manifest_owner(entries, fallback_repo=""):
 def merge_repo_list(manifest_entries, owner_repos):
     """[(full_name, id, extra_meta)], manifest first, deduped by full_name."""
     info = {r["full_name"].lower(): r for r in owner_repos if r.get("full_name")}
-    seen, merged = set(), []
+    seen, ids, merged = set(), set(), []
     for entry in manifest_entries:
         full = _full_name(entry.get("url", ""))
         if not full or full.lower() in seen or not entry.get("id"):
             continue
         seen.add(full.lower())
+        ids.add(entry["id"])
         gh = info.get(full.lower(), {})
         merged.append((full, entry["id"], {
             "in_manifest": True,
@@ -185,7 +186,13 @@ def merge_repo_list(manifest_entries, owner_repos):
         if not full or full.lower() in seen:
             continue
         seen.add(full.lower())
-        merged.append((full, r["name"], {
+        # A repo name can equal a manifest id that points at another repo
+        # (id g-system is repo g-design); never let it share that key.
+        key = r["name"]
+        if key in ids:
+            key = full.replace("/", "-")
+        ids.add(key)
+        merged.append((full, key, {
             "in_manifest": False,
             "archived": bool(r.get("archived", False)),
             "pushed_at": r.get("pushed_at"),

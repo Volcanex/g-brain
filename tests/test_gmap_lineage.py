@@ -67,3 +67,13 @@ def test_lineage_resolves_repo_names_to_manifest_ids(tmp_path):
         ("uses", "repo-g-system", "1.6.0", "g-design@1.6.0"),
     }
     assert not any(n["type"] == "source" for n in g["nodes"])
+
+
+def test_merge_repo_name_never_takes_a_manifest_id():
+    from g_brain.gmap import merge_repo_list
+    manifest = [{"id": "g-system", "url": "https://github.com/Volcanex/g-design"}]
+    owned = [{"full_name": "Volcanex/g-design", "name": "g-design"},
+             {"full_name": "Volcanex/g-system", "name": "g-system"}]
+    merged = merge_repo_list(manifest, owned)
+    assert [(f, i) for f, i, _ in merged] == [
+        ("Volcanex/g-design", "g-system"), ("Volcanex/g-system", "Volcanex-g-system")]
