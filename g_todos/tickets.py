@@ -99,9 +99,60 @@ def _close_ticket(slug, status, note):
     post["status"] = status
     post["closed"] = dt.date.today().isoformat()
     if note:
-        post.content = _paragraph(post.content + " " + note)
+        # The note is capped on its own: a long body must never make a ticket unclosable.
+        post.content = (post.content + " " + _paragraph(note)).strip()
     _save(slug, post)
     return _serialize(slug, post)
+
+
+def _by_key(source_key):
+    for slug, post in _iter():
+        if post.get("source_key") == source_key:
+            return slug, post
+    return None, None
+
+
+def ensure_ticket(source_key: str, title: str, body: str | None = None, project: str | None = None,
+                  requester: str = "spine", composer: str = "code", source: str = "spine") -> dict:
+    """Open a ticket for a persistent condition, or refresh the one already open.
+
+    The call for a watcher that sees the same failure again and again: keyed on
+    `source_key`, it creates the ticket once, then stamps `last_seen` and counts `seen`
+    on every repeat, replacing the body with the latest detail when one is given. A
+    ticket closed earlier with the same key is reopened, so a recurrence is never lost.
+    """
+    if not source_key:
+        raise ValueError("source_key is required")
+    now = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
+    with store_lock(TICKETS_DIR):
+        slug, post = _by_key(source_key)
+        if post is None:
+            made = _create_ticket(title, body, project, requester, composer, source, source_key)
+            post = frontmatter.load(_path(made["slug"]))
+            slug, post["seen"], post["last_seen"] = made["slug"], 1, now
+            _save(slug, post)
+            return {**_serialize(slug, post), "opened": True}
+        reopened = post.get("status") != "open"
+        if reopened:
+            post["status"] = "open"
+            post["reopened"] = dt.date.today().isoformat()
+            post.metadata.pop("closed", None)
+        if body:
+            post.content = _paragraph(body)
+        post["seen"] = int(post.get("seen") or 1) + 1
+        post["last_seen"] = now
+        _save(slug, post)
+        return {**_serialize(slug, post), "reopened": reopened}
+
+
+def resolve_ticket(source_key: str, note: str | None = None, status: str = "done") -> dict | None:
+    """Close the open ticket with this `source_key`, when the condition behind it clears.
+    Returns None when no open ticket carries the key."""
+    with store_lock(TICKETS_DIR):
+        slug, post = _by_key(source_key)
+        if post is None or post.get("status") != "open":
+            return None
+        return _close_ticket(slug, status, note)
 
 
 def register_tools(mcp):
@@ -124,6 +175,22 @@ class _TicketClose(BaseModel):
     note: str | None = None
 
 
+class _TicketEnsure(BaseModel):
+    source_key: str
+    title: str
+    body: str | None = None
+    project: str | None = None
+    requester: str = "spine"
+    composer: str = "code"
+    source: str = "spine"
+
+
+class _TicketResolve(BaseModel):
+    source_key: str
+    note: str | None = None
+    status: str = "done"
+
+
 def create_tickets_router() -> APIRouter:
     router = APIRouter(prefix="/tickets", tags=["tickets"])
 
@@ -138,6 +205,20 @@ def create_tickets_router() -> APIRouter:
     async def create_(payload: _TicketCreate):
         try:
             return create_ticket(**payload.model_dump())
+        except ValueError as exc:
+            raise HTTPException(400, str(exc))
+
+    @router.post("/ensure")
+    async def ensure_(payload: _TicketEnsure):
+        try:
+            return ensure_ticket(**payload.model_dump())
+        except ValueError as exc:
+            raise HTTPException(400, str(exc))
+
+    @router.post("/resolve")
+    async def resolve_(payload: _TicketResolve):
+        try:
+            return resolve_ticket(**payload.model_dump()) or {"resolved": False}
         except ValueError as exc:
             raise HTTPException(400, str(exc))
 

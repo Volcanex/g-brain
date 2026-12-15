@@ -119,3 +119,38 @@ def test_ticket_validation(store):
         tickets.create_ticket("Example", body="a" * 801)
     with pytest.raises(ValueError):
         tickets.close_ticket("../outside")
+
+
+def test_ensure_opens_refreshes_reopens_and_resolves(store):
+    tickets, todos = store
+    first = tickets.ensure_ticket("spine:sample-unit", "Sample unit keeps failing", "First failure.",
+                                  project="sample")
+    assert first["opened"] and first["seen"] == 1 and first["status"] == "open"
+    again = tickets.ensure_ticket("spine:sample-unit", "Sample unit keeps failing", "Third failure.")
+    assert again["slug"] == first["slug"] and again["seen"] == 2 and not again["reopened"]
+    assert again["body"] == "Third failure."
+    assert len(tickets.list_tickets()) == 1
+    closed = tickets.resolve_ticket("spine:sample-unit", note="Recovered.")
+    assert closed["status"] == "done"
+    assert tickets.resolve_ticket("spine:sample-unit") is None
+    back = tickets.ensure_ticket("spine:sample-unit", "Sample unit keeps failing")
+    assert back["reopened"] and back["status"] == "open" and "closed" not in back
+    assert todos.iter_todos is not None and not list((tickets.TICKETS_DIR.parent / "todos").glob("*.md"))
+
+
+def test_close_note_never_blocked_by_a_long_body(store):
+    tickets, _ = store
+    item = tickets.create_ticket("Long one", "x" * 790)
+    assert tickets.close_ticket(item["slug"], note="Done in abc123 after checking the host.")["status"] == "done"
+
+
+def test_ensure_and_resolve_routes(store):
+    tickets, _ = store
+    app = FastAPI()
+    app.include_router(tickets.create_tickets_router(), prefix="/api")
+    client = TestClient(app)
+    made = client.post("/api/tickets/ensure", json={"source_key": "spine:x", "title": "X is failing"}).json()
+    assert made["opened"] and made["provenance"]["source"] == "spine"
+    assert client.post("/api/tickets/ensure", json={"source_key": "spine:x", "title": "X"}).json()["seen"] == 2
+    assert client.post("/api/tickets/resolve", json={"source_key": "spine:x"}).json()["status"] == "done"
+    assert client.post("/api/tickets/resolve", json={"source_key": "spine:x"}).json() == {"resolved": False}

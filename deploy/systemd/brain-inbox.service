@@ -1,0 +1,22 @@
+# Example unit for the owner's inbox push. brain-inbox.timer runs it every 5 minutes: a new
+# item filed by another person pushes at once through the spine, the rest wait for one
+# daily digest (g_todos/inbox.py). Placeholders as in brain-mcp.service. GADMIN_TOKEN and
+# NTFY_URL resolve from the instance passport; FASRA_FIXES_TOKEN (F-System read token) and
+# GITHUB_TOKEN come from the EnvironmentFiles. INBOX_SELF names the owner, whose own items
+# never push.
+[Unit]
+Description=g-todos: push new inbox items and the daily digest
+After=network-online.target
+OnFailure=g-alert@%n.service
+
+[Service]
+Type=oneshot
+User=@USER@
+WorkingDirectory=@REPO@
+Environment=BRAIN_ROOT=@BRAIN_ROOT@
+Environment=BRAIN_HOST=@BRAIN_HOST@
+Environment=INBOX_SELF=@OWNER_NAMES@
+EnvironmentFile=-/etc/g-secrets/brain-github.env
+EnvironmentFile=-/etc/g-secrets/fasra-fixes.env
+ExecStart=@REPO@/.venv/bin/python -m g_todos.inbox --notify
+TimeoutStartSec=120

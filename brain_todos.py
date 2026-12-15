@@ -31,6 +31,7 @@ from pydantic import BaseModel
 from g_todos.text import normalize_text, provenance_for
 from g_todos.storage import atomic_write, store_lock
 from g_todos.tickets import create_tickets_router, register_tools
+from g_todos.inbox import register_tools as register_inbox_tools
 
 BRAIN_ROOT = Path(os.environ.get("BRAIN_ROOT", Path.home() / "brain")).expanduser()
 TODOS_DIR = BRAIN_ROOT / "todos"
@@ -1047,6 +1048,7 @@ def mark_done(permalink: str) -> dict:
 
 
 register_tools(mcp)
+register_inbox_tools(mcp)
 
 
 # --------------------------------------------------------------------- REST

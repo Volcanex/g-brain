@@ -67,8 +67,10 @@ def create_api() -> FastAPI:
     # Owner commitments and machine work have separate stores and routes.
     from brain_todos import create_router as _todos_router
     from g_todos.tickets import create_tickets_router
+    from g_todos.inbox import create_inbox_router
     api.include_router(_todos_router())
     api.include_router(create_tickets_router())
+    api.include_router(create_inbox_router())
 
     # Pulse surface (live/ephemeral layer: /api/pulse/*).
     from brain_pulse import create_router as _pulse_router
