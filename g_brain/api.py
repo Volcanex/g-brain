@@ -51,6 +51,83 @@ _md = MarkdownIt("commonmark", {"html": False, "linkify": True, "breaks": False}
 _YAML_KEY_LINE = re.compile(r"^([a-z][a-z0-9_]*)\s*:\s*(.*)$", re.IGNORECASE)
 
 
+def _split_pin(ref: str) -> tuple[str, str | None]:
+    name, _, pin = str(ref).partition("@")
+    return name.strip(), (pin.strip() or None)
+
+
+def lineage_graph(lineage_dir: Path) -> dict:
+    """Layer 4 as {nodes, links}.
+
+    One repo node per lineage toml with a [tool.gcore] (or legacy
+    [tool.g-core]) section, carrying kind, instance, version and libs.
+    Links: "uses" per libs entry (to the library's repo node, pin on the
+    link), "design" (g-system@ is read as g-design@) and "starter". A target
+    with no repo node becomes a "source" node, as before.
+    """
+    nodes: list[dict] = []
+    links: list[dict] = []
+    parsed: list[tuple[str, dict, dict]] = []
+    for toml_file in sorted(lineage_dir.glob("*.toml")):
+        try:
+            data = tomllib.loads(toml_file.read_text())
+        except Exception:
+            continue
+        tool = data.get("tool", {}) or {}
+        gcore = tool.get("gcore")
+        if not isinstance(gcore, dict):
+            gcore = tool.get("g-core")
+        if not isinstance(gcore, dict):
+            continue
+        parsed.append((toml_file.stem, gcore, data.get("project", {}) or {}))
+
+    repo_ids = {stem: f"repo-{stem}" for stem, _, _ in parsed}
+    sources: set[str] = set()
+
+    def target_for(name: str, full: str) -> str:
+        if name in repo_ids:
+            return repo_ids[name]
+        if full not in sources:
+            sources.add(full)
+            nodes.append({"id": f"src-{full}", "label": full, "type": "source"})
+        return f"src-{full}"
+
+    for stem, gcore, project in parsed:
+        libs = gcore.get("libs") or []
+        if not isinstance(libs, list):
+            libs = [libs]
+        libs = [str(x) for x in libs if x]
+        nodes.append({
+            "id": repo_ids[stem], "label": stem, "type": "repo",
+            "kind": gcore.get("kind"), "instance": gcore.get("instance"),
+            "version": project.get("version"), "libs": libs,
+        })
+
+    for stem, gcore, _ in parsed:
+        rid = repo_ids[stem]
+        starter = gcore.get("starter")
+        if starter:
+            name, pin = _split_pin(starter)
+            links.append({"source": rid, "target": target_for(name, str(starter)),
+                          "rel": "starter", "pin": pin})
+        design = gcore.get("design")
+        if design:
+            name, pin = _split_pin(design)
+            if name == "g-system":
+                name = "g-design"
+            full = f"{name}@{pin}" if pin else name
+            links.append({"source": rid, "target": target_for(name, full),
+                          "rel": "design", "pin": pin})
+        for lib in (n["libs"] for n in nodes if n["id"] == rid):
+            for ref in lib:
+                name, pin = _split_pin(ref)
+                if not name:
+                    continue
+                links.append({"source": rid, "target": target_for(name, ref),
+                              "rel": "uses", "pin": pin})
+    return {"nodes": nodes, "links": links}
+
+
 def create_api() -> FastAPI:
     api = FastAPI(title="brain API", docs_url=None, redoc_url=None)
 
@@ -190,33 +267,7 @@ def create_api() -> FastAPI:
             return {"nodes": nodes, "links": links,
                     "error": "lineage not synced, run brain_gmap"}
 
-        seen_sources: dict[str, bool] = {}
-
-        def ensure_source(name: str) -> None:
-            if name not in seen_sources:
-                seen_sources[name] = True
-                nodes.append({"id": f"src-{name}", "label": name, "type": "source"})
-
-        for toml_file in sorted(lineage_dir.glob("*.toml")):
-            try:
-                data = tomllib.loads(toml_file.read_text())
-            except Exception:
-                continue
-            gcore = data.get("tool", {}).get("g-core") or data.get("tool", {}).get("gcore", {})
-            starter = gcore.get("starter")
-            design = gcore.get("design")
-            if not starter and not design:
-                continue
-            repo_id = f"repo-{toml_file.stem}"
-            nodes.append({"id": repo_id, "label": toml_file.stem, "type": "repo"})
-            if starter:
-                ensure_source(starter)
-                links.append({"source": repo_id, "target": f"src-{starter}", "rel": "starter"})
-            if design:
-                ensure_source(design)
-                links.append({"source": repo_id, "target": f"src-{design}", "rel": "design"})
-
-        return {"nodes": nodes, "links": links}
+        return lineage_graph(lineage_dir)
 
     # ------------------------------------------------------------------ notes
     @api.get("/notes")
