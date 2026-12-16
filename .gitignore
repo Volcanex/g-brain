@@ -6,3 +6,4 @@ refs.log
 *.log
 .synced.json
 .sync.lock
+*.egg-info/
