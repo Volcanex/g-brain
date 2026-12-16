@@ -21,7 +21,7 @@ until the table changes with it.
 | g-todos | Owner commitments in `todos/`, machine work in `tickets/`, provenance, recurrence, reminders and read-time expiry | `brain_todos.py`, `g_todos/`, `outlets/` | `outlet-remind.timer` | g-spine, config |
 | g-pulse | What is true now: the pulse page, inlet records, briefs including `about/` facts, the pantry and outside inlets | `g_pulse/`, `inlets/`, `pulse` | `inlet-subs.timer` and `pulse-cron-dispatch.timer` (both defined in g-env-linux) | g-todos, g-spine, config |
 | g-brain corpus | Durable notes, versioned writes, indexes, references, sources, code search, stale and condense reports on read, GitHub sync, session mining and vault sync | `g_brain/` (not the host files), `sync_vault.sh` | `brain-vault-sync`, `brain-gmap` and `brain-miner` timers, and the crontab's `brain_refs.py all` | g-spine, config, and only `append_page` and `PAGE_PATH` from g-pulse |
-| g-brain host | The one app on :8766. `/mcp` serves agents (FastMCP, OAuth, Access) and `/api` serves web UIs. It mounts the tools of every other component | `g_brain/server.py`, `api.py`, `oauth.py`, `access.py`, `surface.py` | `brain-mcp.service` | everything |
+| g-brain host | The one app on :8766. `/mcp` serves agents (FastMCP, OAuth, Access) and `/api` serves web UIs. It mounts the tools of every other component | `g_brain/server.py`, `api.py`, `oauth.py`, `access.py`, `surface.py`, `overview.py` | `brain-mcp.service` | everything |
 | g-voice | The WhatsApp and web assistant. It calls the corpus, todos and pulse in process rather than through the MCP | `voice/` | `voice.service` | g-brain corpus, g-todos, g-pulse, g-spine, config |
 
 All todo consumers use its public API. `ALLOWLIST` in `tests/test_boundaries.py` is empty.
@@ -57,7 +57,7 @@ directly, so it gets the alias module, which has no `mcp`. Point it at
 | `g_brain/commit.py` | Versioned note writes: `brain_note` (the front door) + propose/execute/supersede/mark_broken, and the `stale_dep` blast-radius stamp |
 | `g_brain/verify.py` | Pure review rule and stale reports on read. The manual CLI can clear legacy evidence and write `status/stale.json` |
 | `g_brain/condense.py` | Condensation reports on read, cached until notes or the manifest change. The manual CLI can write `status/condense.json` |
-| `g_brain/overview.py` | Chat-facing `overview` (calendar, pulse, health, tickets, where email/money/plans live) and `projects` (manifest list, or one repo doc + commits + services + tickets) |
+| `g_brain/overview.py` | Host. Chat-facing `overview` (calendar, pulse, health, tickets, where email/money/plans live) and `projects` (manifest list, or one repo doc + commits + services + tickets) |
 | `g_brain/codex.py` | `search_code` tool: semble semantic+lexical search across the repos mapped into `nerves/` |
 | `g_brain/gmap.py` | Layer 3+4 sync: crawls GitHub → brain/nerves/ and brain/lineage/ |
 | `g_spine/status.py` | Layer 5: probes the manifest's services + the dependency catalog, forwards service `/health` checks, alerts the spine on transitions, writes brain/status/snapshot.json |

@@ -10,8 +10,10 @@ todos or voice.
 
 **The host** is the one app on :8766 that serves every component: `server` (FastMCP at
 `/mcp`, FastAPI at `/api`, the mounted sub-servers and the write-surface lock), `api`,
-`oauth`, `access` and `surface`. It is the composition root, so it may import anything, and
-nothing else may import it.
+`oauth`, `access`, `surface` and `overview`. It is the composition root, so it may import anything, and
+nothing else may import it. `overview` is host rather than corpus: its `overview` and
+`projects` tools put the pulse payload, open tickets, the manifest and service health in one
+chat reply, which only the composition root may draw together.
 
 What each module does: the Modules table in the root `CLAUDE.md`. The boundary rules are
 checked by `tests/test_boundaries.py`.

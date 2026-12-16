@@ -24,7 +24,7 @@ COMPONENTS = {
               "brain_miner", "brain_capture"],
     "host": ["brain", "brain_api", "brain_oauth", "brain_access", "brain_surface",
              "g_brain.server", "g_brain.api", "g_brain.oauth", "g_brain.access",
-             "g_brain.surface"],
+             "g_brain.surface", "g_brain.overview"],
     "voice": ["voice"],
 }
 
@@ -179,6 +179,8 @@ class Scanner(unittest.TestCase):
     def test_component_prefers_the_longest_prefix(self):
         self.assertEqual(component("g_brain.reader"), "brain")
         self.assertEqual(component("g_brain.server"), "host")
+        self.assertEqual(component("g_brain.overview"), "host")
+        self.assertEqual(component("g_brain.gmap"), "brain")
         self.assertEqual(component("brain"), "host")
         self.assertEqual(component("brain_reader"), "brain")
         self.assertEqual(component("inlets.subs"), "pulse")
