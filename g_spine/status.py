@@ -118,10 +118,14 @@ def _check_unit(host_id, host_user, host_ip, unit):
         ]
     try:
         out = subprocess.run(cmd, capture_output=True, text=True, timeout=20)
-        state = out.stdout.strip()
-        return ("up" if state == "active" else "down", f"systemctl: {state or 'no-response'}")
     except Exception as e:  # noqa: BLE001
         return ("unknown", f"unit probe failed: {type(e).__name__}")
+    state = out.stdout.strip()
+    # No state means the probe never reached systemctl (ssh refused or timed out: exit 255),
+    # which says nothing about the unit: unknown, never paged, like the other remote checks.
+    if not state or (not _local(host_id) and out.returncode == 255):
+        return ("unknown", f"unit probe got no answer (exit {out.returncode})")
+    return ("up" if state == "active" else "down", f"systemctl: {state}")
 
 
 def _dig(data, path):
