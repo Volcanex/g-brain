@@ -3,10 +3,10 @@
 Modules read BRAIN_ROOT once, at import, and whichever test imports a module first
 fixes its paths for the whole run. A test that imported voice.agent at collection
 once made test_todos (which sets its own BRAIN_ROOT, then imports brain_todos) write
-its fixtures into the live vault's todos/. So BRAIN_ROOT, the voice transcript dir
-and the instance passport point into a session temp dir before any test module is
-imported, and every test is refused while any repo module still holds a path inside a
-live vault: wherever BRAIN_ROOT pointed before the overrides, and ~/brain.
+its fixtures into the live vault's todos/. So BRAIN_ROOT, the voice transcript dir,
+the instance passport and the g-cron state point into a session temp dir before any
+test module is imported, and every test is refused while any repo module still holds a
+path inside a live vault: wherever BRAIN_ROOT pointed before the overrides, and ~/brain.
 """
 import atexit
 import os
@@ -42,6 +42,9 @@ os.environ["BRAIN_ROOT"] = _TMP
 os.environ["VOICE_TRANSCRIPT_DIR"] = os.path.join(_TMP, ".pulse", "state", "voice")
 # The instance passport can name the live vault too. Point it at a file that is not there.
 os.environ["GCORE_ENV"] = os.path.join(_TMP, "instance.env")
+# The spine's job-watcher check reads the host's g-cron heartbeat. On a host that runs
+# g-cron it would find the real one and alert inside every status.run() test.
+os.environ["G_CRON_STATE"] = os.path.join(_TMP, "g-cron")
 
 _REPO = str(Path(__file__).resolve().parent.parent) + os.sep
 _in_repo = {}
