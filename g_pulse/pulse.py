@@ -226,26 +226,58 @@ def _about_block() -> str:
     return "About Gabriel\n" + "\n".join(lines) if lines else ""
 
 
+def _fit_page(page: str, room: int) -> str:
+    """The page cut to `room` characters at whole snippets, newest kept.
+
+    Snippets are appended at the bottom, so the oldest go first, and the cut says
+    how many went and where to read them. Before this the whole payload was cut
+    from the end, so a long page dropped the health and brief age lines below it."""
+    if len(page) <= room:
+        return page
+    lines = page.splitlines()
+    head = [l for l in lines if not l.lstrip().startswith("- ")]
+    snippets = [l for l in lines if l.lstrip().startswith("- ")]
+
+    def note(n):
+        return f"[{n} older snippets not shown: pulse_list has every one; the page needs compaction]"
+
+    kept: list[str] = []
+    for line in reversed(snippets):
+        if len("\n".join([note(len(snippets) - len(kept) - 1), *kept, line])) > room:
+            break
+        kept.insert(0, line)
+    dropped = len(snippets) - len(kept)
+    if not dropped:
+        return "\n".join(head + kept)
+    return "\n".join([note(dropped), *kept])
+
+
 def composed_payload() -> str:
-    """The pulse payload that rides into every session: page, near todos,
-    health, brief age. Each section degrades to nothing rather than erroring."""
-    # The calendar goes first: it is what a session start most needs, and the
-    # budget below truncates from the end (a long page used to cut it off).
-    sections = [_agenda_block()]
+    """The pulse payload that rides into every session: calendar, about facts,
+    page, health, brief age. Each section degrades to nothing rather than erroring.
+
+    The page is the one section that grows without bound, so it alone is cut to
+    fit the budget. The calendar, health and brief age are short and are what a
+    session most needs, so they always come through whole."""
+    head = [_agenda_block()]
     about = _about_block()
     if about:
-        sections.append(about)
+        head.append(about)
     try:
         page = PAGE_PATH.read_text().strip() if PAGE_PATH.exists() else ""
     except Exception:
         page = ""
-    sections.append(page or "(pulse page is empty, nothing recorded yet)")
+    page = page or "(pulse page is empty, nothing recorded yet)"
+    tail = []
     health = _health_line()
     if health:
-        sections.append(health)
-    sections.append(_brief_age_line())
-    text = "\n\n".join(sections).strip() + "\n"
-    if len(text) > PAYLOAD_CHAR_BUDGET:
+        tail.append(health)
+    tail.append(_brief_age_line())
+    # Two separators around the page and the closing newline.
+    fixed = len("\n\n".join(head + tail)) + 2 * len("\n\n") + 1
+    page = _fit_page(page, max(PAYLOAD_CHAR_BUDGET - fixed, 0))
+    text = "\n\n".join(s for s in head + [page] + tail if s).strip() + "\n"
+    if len(text) > PAYLOAD_CHAR_BUDGET:  # the fixed sections alone are over budget
         text = text[:PAYLOAD_CHAR_BUDGET].rstrip() + "\n[payload truncated: page needs compaction]\n"
     return text
 
@@ -299,7 +331,9 @@ def pulse_page() -> str:
     todos for the next 7 days, service health, and brief freshness.
 
     This same payload is injected into sessions at start; call this to refresh
-    it mid-session. Routing rule: dated → create_todo (undated is not a
+    it mid-session. A page over the payload budget shows its newest snippets and
+    says how many older ones it left out; pulse_list returns every one.
+    Routing rule: dated → create_todo (undated is not a
     todo), true now → pulse, true always → the brain.
     """
     return composed_payload()
